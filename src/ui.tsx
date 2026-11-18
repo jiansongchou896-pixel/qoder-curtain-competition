@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { STATE_LABEL, type HouseState } from "./api";
+import { ApiError, STATE_LABEL, type HouseState } from "./api";
 
 export type Async<T> = {
   data: T | null;
   error: string | null;
+  errorStatus: number | null;
   loading: boolean;
   reload: () => void;
 };
@@ -14,6 +15,7 @@ export type Async<T> = {
 export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): Async<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce(value => value + 1), []);
@@ -22,12 +24,15 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): Async<T>
     let active = true;
     setLoading(true);
     setError(null);
+    setErrorStatus(null);
     loader()
       .then(result => {
         if (active) setData(result);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause));
+        if (!active) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+        setErrorStatus(cause instanceof ApiError ? cause.status : null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -38,7 +43,12 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): Async<T>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce]);
 
-  return { data, error, loading, reload };
+  return { data, error, errorStatus, loading, reload };
+}
+
+export function loginHref() {
+  const returnPath = window.location.pathname + window.location.search;
+  return `/__qoder_auth/start?return_path=${encodeURIComponent(returnPath)}`;
 }
 
 export function StateBadge({ state }: { state: HouseState }) {
@@ -54,10 +64,39 @@ export function StateBadge({ state }: { state: HouseState }) {
   );
 }
 
-export function ErrorNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function ErrorNotice({
+  message,
+  status,
+  onRetry,
+}: {
+  message: string;
+  status?: number | null;
+  onRetry: () => void;
+}) {
+  if (status === 401) {
+    return (
+      <Alert>
+        <AlertTitle>需要登录</AlertTitle>
+        <AlertDescription className="flex flex-wrap items-center gap-3">
+          <span>{message}</span>
+          <a href={loginHref()} className="font-medium underline underline-offset-4">
+            使用 Qoder 账号登录
+          </a>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (status === 403) {
+    return (
+      <Alert>
+        <AlertTitle>无访问权限</AlertTitle>
+        <AlertDescription>{message}</AlertDescription>
+      </Alert>
+    );
+  }
   return (
     <Alert variant="destructive">
-      <AlertTitle>数据读取失败</AlertTitle>
+      <AlertTitle>{status === 503 ? "服务暂不可用" : "数据读取失败"}</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center gap-3">
         <span>{message}</span>
         <button

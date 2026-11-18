@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {fixture,memoryDb} from './fixture.mjs';
+import {buildSeed,HOUSEHOLDS} from './seed.mjs';
+const now=new Date('2026-11-17T01:00:00Z');
+const db=memoryDb(buildSeed(now));
+const a=fixture({db,now:()=>now}),b=fixture({db,now:()=>now});
+const body={household_id:HOUSEHOLDS.wang,date:'2026-11-17',slot:'evening',outcome:'unmet'};
+const res=await Promise.all([a.request('POST','/functions/v1/app/api/checkin',{...body,report_id:crypto.randomUUID()},{actor:'zheng'}),b.request('POST','/functions/v1/app/api/checkin',{...body,report_id:crypto.randomUUID()},{actor:'wu'})]);
+assert.ok(res.every(r=>r.status===200),JSON.stringify(res));
+const id=res[0].body.patrol.id;
+const events=db.dump().escalations.filter(e=>e.patrol_id===id && e.state==='todo');
+console.log(JSON.stringify(events.map(e=>({id:e.id,action:e.action}))));
+assert.equal(events.filter(e=>e.action==='manual_followup').length,1,'Distinct concurrent client reports must coalesce one open follow-up');
+assert.equal(events.filter(e=>e.action==='family_notice').length,1,'Distinct concurrent client reports must coalesce one open notification task');
+console.log('Independent report-ID concurrency PASS');

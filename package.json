@@ -9,11 +9,12 @@
     "preinstall": "node scripts/check-node.mjs",
     "predev": "node scripts/check-node.mjs",
     "prebuild": "node scripts/check-node.mjs",
-    "dev": "vite --host 127.0.0.1",
+    "dev": "vite --host 127.0.0.1 --port 15173 --strictPort",
     "build": "tsc --noEmit && node scripts/build.mjs",
-    "preview": "vite preview --host 127.0.0.1",
+    "preview": "vite preview --host 127.0.0.1 --port 15173 --strictPort",
     "dev:api": "node dev/fixture.mjs",
     "check:api": "node dev/check.mjs",
+    "check:p1": "node dev/check-p1.mjs",
     "check:function": "deno check functions/index.ts"
   },
   "dependencies": {

@@ -1,11 +1,22 @@
 // 演示数据（全部为虚构样例，不含任何真实个人信息）。
-// 同一份数据在本地 fixture 与云端 insert_database_rows 之间复用，日期按当天动态生成，
+// 同一份数据在本地 fixture 与云端 insert_database_rows 之间复用，日期按上海当天动态生成，
 // 这样任何时候打开演示页都能看到「今日任务」。
 
-const dayOffset = offset => {
-  const date = new Date();
-  date.setDate(date.getDate() + offset);
-  return date.toISOString().slice(0, 10);
+const SHANGHAI = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const shanghaiDate = (base, offset = 0) => {
+  const date = new Date(base.getTime());
+  date.setUTCDate(date.getUTCDate() + offset);
+  const parts = {};
+  for (const part of SHANGHAI.formatToParts(date)) {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day}`;
 };
 
 const at = (date, time) => `${date}T${time}:00+08:00`;
@@ -17,6 +28,29 @@ const VOLUNTEERS = {
   he: 'aaaaaaaa-0004-4000-8000-000000000004',
 };
 
+const STAFF = {
+  grid: 'bbbbbbbb-0001-4000-8000-000000000001',
+  admin: 'bbbbbbbb-0002-4000-8000-000000000002',
+};
+
+const FAMILIES = {
+  wangFang: 'cccccccc-0001-4000-8000-000000000001',
+  liQiang: 'cccccccc-0002-4000-8000-000000000002',
+};
+
+// dev-only actor keys：fixture 映射到 app.identities，生产身份不由客户端提供。
+const ACTORS = {
+  zheng: VOLUNTEERS.zheng,
+  wu: VOLUNTEERS.wu,
+  sun: VOLUNTEERS.sun,
+  he: VOLUNTEERS.he,
+  grid: STAFF.grid,
+  admin: STAFF.admin,
+  family_wang: FAMILIES.wangFang,
+  family_li: FAMILIES.liQiang,
+};
+
+
 const HOUSEHOLDS = {
   wang: '11111111-1111-4111-8111-111111111111',
   li: '22222222-2222-4222-8222-222222222222',
@@ -26,9 +60,9 @@ const HOUSEHOLDS = {
   zhou: '66666666-6666-4666-8666-666666666666',
 };
 
-export function buildSeed() {
-  const today = dayOffset(0);
-  const yesterday = dayOffset(-1);
+export function buildSeed(now = new Date()) {
+  const today = shanghaiDate(now, 0);
+  const yesterday = shanghaiDate(now, -1);
   const createdAt = `${yesterday}T06:00:00+08:00`;
 
   const households = [
@@ -39,6 +73,9 @@ export function buildSeed() {
       window_note: '南向主卧，白色窗帘，阳台左侧第一扇',
       open_time: '07:30', close_time: '18:30',
       state: 'green', consent_state: 'active', pause_reason: null,
+      consent_scope: '屋外窗帘信号观察、社区协作处置与家属事实查看',
+      consent_recorded_by: STAFF.admin, consent_recorded_at: createdAt,
+      contact_note: '虚构样例联系人，仅用于演示',
       created_at: createdAt,
     },
     {
@@ -48,6 +85,9 @@ export function buildSeed() {
       window_note: '南向次卧，蓝色窗帘',
       open_time: '07:00', close_time: '18:00',
       state: 'green', consent_state: 'active', pause_reason: null,
+      consent_scope: '屋外窗帘信号观察、社区协作处置与家属事实查看',
+      consent_recorded_by: STAFF.admin, consent_recorded_at: createdAt,
+      contact_note: '虚构样例联系人，仅用于演示',
       created_at: createdAt,
     },
     {
@@ -85,6 +125,9 @@ export function buildSeed() {
       open_time: '07:30', close_time: '18:30',
       state: 'grey', consent_state: 'paused',
       pause_reason: '11 月起去女儿家住，暂停巡查，家属已确认',
+      consent_scope: '屋外窗帘信号观察、社区协作处置与家属事实查看',
+      consent_recorded_by: STAFF.admin, consent_recorded_at: createdAt,
+      contact_note: '虚构样例联系人，仅用于演示',
       created_at: createdAt,
     },
   ];
@@ -161,6 +204,24 @@ export function buildSeed() {
     action,
     state,
     note: note ?? null,
+    progress: state === 'done' ? 'completed' : 'pending_accept',
+    owner_person_id: null,
+    accepted_at: null,
+    next_due_at: at(day, time),
+    result: state === 'done' ? 'contact_confirmed' : null,
+    result_method: state === 'done' ? 'phone' : null,
+    completed_at: state === 'done' ? at(day, time) : null,
+    transfer_to_person_id: null,
+    transfer_at: null,
+    transfer_receipt_at: null,
+    next_follow_up_at: null,
+    follow_up_owner_id: null,
+    review_reason: null,
+    review_method: null,
+    second_person_id: null,
+    second_person_at: null,
+    repeat_anomaly: false,
+    parent_event_id: null,
     created_at: at(day, time),
   });
 
@@ -173,8 +234,51 @@ export function buildSeed() {
     escalation(6, 'eeeeeeee-0010-4000-8000-000000000000', HOUSEHOLDS.liu, 30, 'admin_review', 'done', '第 30 分钟：管理员结案，转医院陪护登记', yesterday, '19:25'),
   ];
 
-  return { households, people, assignments, patrols, escalations };
+  // 平台用户 -> 应用 person 的映射；生产需通过迁移建表后写入，本地仅内存演示。
+  const identities = Object.entries(ACTORS).map(([key, personId]) => ({
+    user_id: `local-${key}`,
+    person_id: personId,
+    created_at: createdAt,
+  }));
+
+  const familyLink = (index, householdId, personId) => ({
+    id: `a1a1a1a1-${String(index).padStart(4, '0')}-4000-8000-000000000000`,
+    household_id: householdId,
+    person_id: personId,
+    created_at: createdAt,
+  });
+
+  // 家属与户的归属；家属只能读取这里绑定的户。
+  const family_links = [
+    familyLink(1, HOUSEHOLDS.liu, FAMILIES.wangFang),
+    familyLink(2, HOUSEHOLDS.wang, FAMILIES.liQiang),
+  ];
+
+  const consent_records = households.map((household, index) => ({
+    id: `c0c0c0c0-${String(index + 1).padStart(4, '0')}-4000-8000-000000000000`,
+    household_id: household.id,
+    authorized_person: household.elder_name,
+    method: '社区上门说明并记录（虚构演示）',
+    scope: household.consent_scope,
+    recorded_by: STAFF.admin,
+    recorded_at: household.consent_recorded_at,
+    note: '演示记录，不代表真实授权。',
+  }));
+
+  return {
+    households,
+    people,
+    assignments,
+    patrols,
+    escalations,
+    identities,
+    family_links,
+    consent_records,
+    service_requests: [],
+    emergency_events: [],
+    event_actions: [],
+  };
 }
 
 export const seed = buildSeed();
-export { HOUSEHOLDS, VOLUNTEERS };
+export { ACTORS, HOUSEHOLDS, VOLUNTEERS };

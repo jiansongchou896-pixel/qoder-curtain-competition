@@ -1,19 +1,25 @@
 import type { ReactNode } from "react";
 import { Link, navigate, usePath } from "./router";
+import { api, ROLE_LABEL, type Role } from "./api";
+import { loginHref, useAsync } from "./ui";
 import Home from "./pages/Home";
 import Volunteer from "./pages/Volunteer";
 import Admin from "./pages/Admin";
 import Family from "./pages/Family";
 
-const NAV = [
-  { to: "/", label: "首页" },
-  { to: "/volunteer", label: "志愿者" },
-  { to: "/admin", label: "社区看板" },
-  { to: "/family", label: "家属" },
+type NavItem = { to: string; label: string; roles: Role[] | null };
+
+const NAV: NavItem[] = [
+  { to: "/", label: "首页", roles: null },
+  { to: "/volunteer", label: "志愿者", roles: ["volunteer", "admin", "grid"] },
+  { to: "/admin", label: "社区看板", roles: ["admin", "grid"] },
+  { to: "/family", label: "家属", roles: ["family", "admin", "grid"] },
 ];
 
 export default function App() {
   const path = usePath();
+  const session = useAsync(() => api.me(), []);
+  const role = session.data?.role ?? null;
 
   let page: ReactNode = null;
   let crashed: string | null = null;
@@ -40,7 +46,7 @@ export default function App() {
             <span className="text-xs text-muted-foreground">社区非侵入平安守护</span>
           </Link>
           <nav className="ml-auto flex flex-wrap items-center" style={{ gap: "calc(4px * var(--site-space))" }}>
-            {NAV.map(item => {
+            {NAV.filter(item => !role || !item.roles || item.roles.includes(role)).map(item => {
               const active = item.to === "/" ? path === "/" : path.startsWith(item.to);
               return (
                 <Link
@@ -58,6 +64,15 @@ export default function App() {
               );
             })}
           </nav>
+          <span className="text-xs text-muted-foreground">
+            {session.data
+              ? `${session.data.display_name} · ${ROLE_LABEL[session.data.role]}`
+              : session.errorStatus === 401
+                ? <a href={loginHref()} className="underline underline-offset-4">未登录 · 登录</a>
+                : session.error
+                  ? "身份不可用"
+                  : "身份读取中"}
+          </span>
         </div>
       </header>
 
